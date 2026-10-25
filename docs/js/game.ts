@@ -16,6 +16,7 @@ import { AlphGPTContextProvider } from './systems/alphgpt-context.js';
 import { updatePlayerMovement } from './application/player-movement.js';
 import { extractCameraForwardXZ, syncPlayerToCamera } from './infrastructure/player-renderer.js';
 import type { WorldState, Interactable } from './domain/world-state.js';
+import { shouldRender, estimateFrameMs } from './domain/render-budget.js';
 import type { TouchControls } from './systems/touch-controls.js';
 
 interface GameConfig {
@@ -48,6 +49,9 @@ export class Game {
   prevTime: number;
   private _boundAnimate: () => void;
   private alphgptContext: AlphGPTContextProvider;
+  private lastRenderStart: number | null = null;
+  private estimatedFrameMs = 0;
+  private previousTickRendered = false;
 
   constructor({ renderer, scene, camera, controls, worldState, touchControls }: GameConfig) {
     this.renderer = renderer;
@@ -137,6 +141,14 @@ export class Game {
     this.audio.update(delta);
     this.interaction.updatePrompt(delta);
     this.alphgptContext.update(delta);
+    this.estimatedFrameMs = estimateFrameMs(
+      time, this.lastRenderStart, this.estimatedFrameMs, this.previousTickRendered,
+    );
+    this.previousTickRendered = shouldRender(
+      time, this.lastRenderStart, this.estimatedFrameMs, this.worldState.ui.isPanelOpen,
+    );
+    if (!this.previousTickRendered) return;
+    this.lastRenderStart = time;
     this.reflections.update();
     if (this.composer) {
       this.composer.gradePass.uniforms.time.value = time / 1000;
