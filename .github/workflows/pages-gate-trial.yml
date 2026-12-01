@@ -1,0 +1,81 @@
+name: Pages gate trial
+
+on:
+  push:
+    branches: [codex/pages-gate-trial]
+
+permissions: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: printf '%s\n' 'Passing unit fixture'
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: printf '%s\n' 'Passing type-check fixture'
+  visual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: printf '%s\n' 'Passing visual fixture'
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: printf '%s\n' 'Passing build fixture'
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: printf '%s\n' 'Passing browser fixture'
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: printf '%s\n' 'Passing coverage fixture'
+  test_red:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: |
+          printf '%s\n' 'Intentional unit fixture failure'
+          exit 1
+
+  green:
+    name: Record eligible release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/pages-gate-trial'
+    needs: [test, typecheck, visual, verify, e2e, coverage]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: printf '%s\n' "Release gate reached for $GITHUB_SHA"
+
+  red:
+    name: Record eligible release with a failed check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/pages-gate-trial'
+    needs: [test_red, typecheck, visual, verify, e2e, coverage]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: printf '%s\n' "Unexpected gate entry for $GITHUB_SHA"
+
+  verdict:
+    name: Verify both release gate outcomes
+    if: ${{ always() }}
+    needs: [test_red, green, red]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      TEST_RED: ${{ needs.test_red.result }}
+      GREEN: ${{ needs.green.result }}
+      RED: ${{ needs.red.result }}
+    steps:
+      - run: |
+          printf 'failing fixture=%s green release=%s red release=%s\n' "$TEST_RED" "$GREEN" "$RED"
+          test "$TEST_RED" = failure
+          test "$GREEN" = success
+          test "$RED" = skipped

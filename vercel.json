@@ -1,4 +1,9 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "codex/pages-gate-trial": false
+    }
+  },
   "framework": null,
   "buildCommand": null,
   "outputDirectory": "dist",
