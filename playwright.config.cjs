@@ -7,7 +7,7 @@ module.exports = defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  workers: 1,
   reporter: 'list',
   use: {
     baseURL: 'http://localhost:8765',
@@ -17,15 +17,17 @@ module.exports = defineConfig({
   projects: [
     {
       name: 'chromium',
+      grepInvert: /@mobile-only/,
       use: { ...devices['Desktop Chrome'] },
     },
     {
       name: 'Mobile Chrome',
+      grep: /@mobile/,
       use: { ...devices['Pixel 5'] },
     },
   ],
   webServer: {
-    command: 'npx vite docs --port 8765',
+    command: 'npm run build && npx --no-install vite preview --port 8765 --strictPort',
     url: 'http://localhost:8765',
     reuseExistingServer: !process.env.CI,
     timeout: 120000,

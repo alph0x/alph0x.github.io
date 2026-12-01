@@ -34,6 +34,7 @@ describe('Desktop game smoke', () => {
   let game;
 
   beforeEach(async () => {
+    vi.spyOn(document, 'readyState', 'get').mockReturnValue('complete');
     // Reset DOM
     document.body.innerHTML = `
       <div id="game-container"></div>

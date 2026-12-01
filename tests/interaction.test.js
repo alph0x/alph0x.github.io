@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as THREE from 'three';
 import { InteractionSystem } from '../docs/js/systems/interaction.js';
 
@@ -168,5 +168,56 @@ describe('terminal zoom (panel-alphgpt)', () => {
 
     system.interact(); // starts the zoom; unlock must wait for openPanel
     expect(controls.unlock).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('terminal entry scheduling state', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it.each([false, true])('exposes only the active zoom, preserving completion and cancellation (cancel=%s)', (cancel) => {
+    vi.useFakeTimers();
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const callbacks = [];
+    vi.stubGlobal('requestAnimationFrame', (callback) => callbacks.push(callback));
+    document.body.innerHTML = '<div id="panel-alphgpt" class="info-panel" hidden aria-hidden="true"><button class="panel-close">Close</button><input id="alphgpt-input"></div>';
+    const camera = new THREE.PerspectiveCamera();
+    const originalPosition = camera.position.clone();
+    const worldState = { ui: { isPanelOpen: false }, room: { interactables: [] } };
+    const controls = { lock: vi.fn(), unlock: vi.fn() };
+    const system = new InteractionSystem({ camera, worldState, controls });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+    mesh.position.z = -2;
+    mesh.updateMatrixWorld();
+    expect(system.isTerminalZoomActive).toBe(false);
+    system._startTerminalZoom('panel-alphgpt', mesh);
+    expect(system.isTerminalZoomActive).toBe(true);
+    now = 400;
+    system.update(now);
+    expect(system.isTerminalZoomActive).toBe(true);
+    expect(worldState.ui.isPanelOpen).toBe(false);
+    expect(camera.position.equals(originalPosition)).toBe(false);
+    if (cancel) system.closePanels();
+    now = 800;
+    system.update(now);
+    expect(system.isTerminalZoomActive).toBe(false);
+    expect(worldState.ui.isPanelOpen).toBe(!cancel);
+    const panel = document.getElementById('panel-alphgpt');
+    expect(panel.hidden).toBe(cancel);
+    expect(panel.getAttribute('aria-hidden')).toBe(String(cancel));
+    if (cancel) {
+      expect(camera.position.equals(originalPosition)).toBe(true);
+      expect(controls.unlock).not.toHaveBeenCalled();
+    } else {
+      expect(document.activeElement).toBe(document.getElementById('alphgpt-input'));
+      expect(document.activeElement.disabled).toBe(false);
+      expect(panel.classList.contains('terminal-mode')).toBe(true);
+      system.closePanels();
+    }
   });
 });

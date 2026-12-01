@@ -1,3 +1,4 @@
+import { requestRoomPointerLock } from './pointer-lock.js';
 /**
  * @fileoverview Interaction system — SRP: raycasting, panels, prompts.
  */
@@ -21,6 +22,7 @@ export class InteractionSystem {
   worldState: WorldState;
   controls: ControlsLike;
   raycaster: THREE.Raycaster;
+  private readonly clock: () => number;
 
   private _terminalOriginalPos: THREE.Vector3 | null = null;
   private _terminalOriginalQuat: THREE.Quaternion | null = null;
@@ -56,16 +58,23 @@ export class InteractionSystem {
     camera,
     worldState,
     controls,
+    clock = () => performance.now(),
   }: {
     camera: THREE.Camera;
     worldState: WorldState;
     controls: ControlsLike;
+    clock?: () => number;
   }) {
     this.camera = camera;
     this.worldState = worldState;
     this.controls = controls;
+    this.clock = clock;
     this.raycaster = new THREE.Raycaster();
     document.addEventListener('keydown', (event) => this._handleDialogKeydown(event));
+  }
+
+  get isTerminalZoomActive(): boolean {
+    return this._terminalZoom?.active ?? false;
   }
 
   private _prompt(): HTMLElement | null {
@@ -237,29 +246,25 @@ export class InteractionSystem {
       toPos: pos,
       fromQuat: this.camera.quaternion.clone(),
       toQuat,
-      startTime: performance.now(),
+      startTime: this.clock(),
       duration: 800,
       panelId,
     };
 
-    this._tickTerminalZoom();
+
   }
 
-  private _tickTerminalZoom(): void {
+  update(now: number): void {
     const zoom = this._terminalZoom;
     if (!zoom || !zoom.active) return;
 
-    const now = performance.now();
-    const t = Math.min((now - zoom.startTime) / zoom.duration, 1);
+    const t = Math.max(0, Math.min((now - zoom.startTime) / zoom.duration, 1));
     const eased = t * t * (3 - 2 * t);
 
     this.camera.position.lerpVectors(zoom.fromPos, zoom.toPos, eased);
     this.camera.quaternion.slerpQuaternions(zoom.fromQuat, zoom.toQuat, eased);
 
-    if (t < 1) {
-      requestAnimationFrame(() => this._tickTerminalZoom());
-      return;
-    }
+    if (t < 1) return;
 
     zoom.active = false;
     this.openPanel(zoom.panelId);
@@ -304,7 +309,7 @@ export class InteractionSystem {
       const startScreen = document.getElementById('start-screen') as HTMLElement | null;
       if (startScreen) startScreen.style.display = 'flex';
     } else {
-      this.controls.lock();
+      requestRoomPointerLock(this.controls);
     }
     if (opener?.isConnected) opener.focus();
   }

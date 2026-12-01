@@ -5,13 +5,14 @@
  */
 
 import * as THREE from 'three';
-import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+import { OwnedPointerLockControls } from './systems/pointer-lock.js';
 import { createRenderer } from './renderer/index.js';
 import { Game } from './game.js';
 import { ROOM_LAYOUT, CFG } from './core.js';
 import { createWorldState } from './domain/world-state.js';
 import { TouchControls } from './systems/touch-controls.js';
 import { applySeedFromUrl } from './seed.js';
+import { StartupLifecycle } from './systems/startup-lifecycle.js';
 
 import type { ControlsLike } from './core.js';
 
@@ -29,6 +30,9 @@ export async function initGame(): Promise<Game> {
   // ponytail: read ?seed= on boot and override ROOM_LAYOUT
   applySeedFromUrl(window.location.search, ROOM_LAYOUT);
 
+  let loading: Game['loading'] | undefined;
+  let ready: Promise<void> | undefined;
+  const lifecycle = new StartupLifecycle();
   try {
     const { scene, camera, renderer } = createRenderer();
 
@@ -37,29 +41,32 @@ export async function initGame(): Promise<Game> {
 
     const worldState = createWorldState({ playerSpawn: spawn, playerHeight: CFG.playerHeight });
 
-    let controls: PointerLockControls | ControlsLike;
+    let controls: OwnedPointerLockControls | ControlsLike;
     let touchControls: TouchControls | null = null;
 
     if (isMobile) {
       // Dummy controls — no pointer lock on touch devices
       controls = { isLocked: false, lock: () => {}, unlock: () => {}, addEventListener: () => {}, removeEventListener: () => {} };
     } else {
-      controls = new PointerLockControls(camera, document.body);
+      controls = new OwnedPointerLockControls(camera, document.body);
     }
 
     const game = new Game({ renderer, scene, camera, controls, worldState, touchControls });
-    game.init();
+    loading = game.loading;
+    ready = game.init();
 
     if (isMobile && touchControls === null) {
       touchControls = new TouchControls({ camera, worldState, onInteract: () => game.interact() });
       touchControls.init();
       game.touchControls = touchControls;
+      game.loading.cancelPresentation();
       const loading = document.getElementById('loading');
       const startScreen = document.getElementById('start-screen');
       if (loading) loading.style.display = 'none';
       if (startScreen) startScreen.style.display = 'none';
     }
 
+    await lifecycle.wait(ready);
     game.start();
     window.closePanels = () => game.closePanels();
     window.__game = game;
@@ -67,6 +74,10 @@ export async function initGame(): Promise<Game> {
     window.__camera = camera;
     return game;
   } catch (err) {
+    lifecycle.cancel();
+    // Own late readiness failure without delaying the original boot fallback.
+    void ready?.catch(() => {});
+    loading?.cancelPresentation();
     window.showImmersiveFallback?.(err, 'boot');
     throw err;
   }

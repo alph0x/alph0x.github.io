@@ -3,13 +3,18 @@
  */
 
 import type { ControlsLike } from '../core.js';
+import { requestRoomPointerLock } from './pointer-lock.js';
 
 export type PointerLockLike = ControlsLike;
 
 export class LoadingSystem {
   controls: PointerLockLike;
-  private _loadInt: number | null = null;
+  private _timers = new Set<ReturnType<typeof setTimeout>>();
+  private _listeners: Array<() => void> = [];
+  private _generation = 0;
+  private _retry: (() => void) | null = null;
   private _resolved = false;
+  private _presentationCancelled = false;
   private _recruiterPanel: HTMLElement | null = null;
   private _recruiterTrigger: HTMLElement | null = null;
 
@@ -19,17 +24,22 @@ export class LoadingSystem {
 
   /** Start the loading screen and track real asset load progress. */
   start(promises: Promise<unknown>[] = []): void {
+    this.cleanup();
+    this._presentationCancelled = false;
+    this._resolved = false;
+    const generation = this._generation;
     const loadBar = document.getElementById('loading-bar-fill') as HTMLElement | null;
     const total = Math.max(1, promises.length);
     let settled = 0;
 
     const updateBar = () => {
+      if (this._presentationCancelled || generation !== this._generation) return;
       settled++;
       const pct = Math.min(100, Math.round((settled / total) * 100));
       if (loadBar) loadBar.style.width = pct + '%';
       if (pct >= 100 && !this._resolved) {
         this._resolved = true;
-        setTimeout(() => this._showStart(), 300);
+        this._timer(() => this._showStart(), 300);
       }
     };
 
@@ -38,7 +48,7 @@ export class LoadingSystem {
     }
 
     // Safety timeout: if something silently fails, don't hang forever
-    setTimeout(() => {
+    this._timer(() => {
       if (!this._resolved) {
         this._resolved = true;
         this._showStart();
@@ -46,13 +56,36 @@ export class LoadingSystem {
     }, 8000);
 
     this._bindStartScreen();
-    window.retryImmersiveRoom = () => this._attemptPointerLock();
-    document.addEventListener('pointerlockerror', () => {
-      window.showImmersiveFallback?.(new Error('Pointer Lock was denied'), 'pointer-lock');
-    });
+    this._retry = () => this._attemptPointerLock();
+    window.retryImmersiveRoom = this._retry;
+  }
+
+  cancelPresentation(): void {
+    this._presentationCancelled = true;
+  }
+
+  cleanup(): void {
+    this._generation++;
+    for (const timer of this._timers) clearTimeout(timer);
+    this._timers.clear();
+    for (const remove of this._listeners) remove();
+    this._listeners = [];
+    if (window.retryImmersiveRoom === this._retry) delete window.retryImmersiveRoom;
+    this._retry = null;
+  }
+
+  private _timer(callback: () => void, delay: number): void {
+    const timer = setTimeout(() => { this._timers.delete(timer); callback(); }, delay);
+    this._timers.add(timer);
+  }
+
+  private _listen(target: EventTarget, type: string, listener: EventListener, capture = false): void {
+    target.addEventListener(type, listener, capture);
+    this._listeners.push(() => target.removeEventListener(type, listener, capture));
   }
 
   private _showStart(): void {
+    if (this._presentationCancelled) return;
     (document.getElementById('loading') as HTMLElement).style.display = 'none';
     (document.getElementById('start-screen') as HTMLElement).style.display = 'flex';
   }
@@ -61,10 +94,10 @@ export class LoadingSystem {
     const startScreen = document.getElementById('start-screen') as HTMLElement | null;
     const startButton = document.getElementById('start-btn') as HTMLElement | null;
 
-    startButton?.addEventListener('click', () => this._attemptPointerLock());
+    if (startButton) this._listen(startButton, 'click', () => this._attemptPointerLock());
 
     document.querySelectorAll<HTMLElement>('[data-recruiter-panel]').forEach((trigger) => {
-      trigger.addEventListener('click', () => {
+      this._listen(trigger, 'click', () => {
         const panelId = trigger.dataset.recruiterPanel;
         const panel = panelId ? document.getElementById(panelId) : null;
         if (!panel || !startScreen) return;
@@ -79,7 +112,7 @@ export class LoadingSystem {
     });
 
     document.querySelectorAll<HTMLElement>('.panel-close').forEach((closeButton) => {
-      closeButton.addEventListener('click', (event) => {
+      this._listen(closeButton, 'click', (event) => {
         if (closeButton.closest('.info-panel') !== this._recruiterPanel) return;
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -87,20 +120,26 @@ export class LoadingSystem {
       }, true);
     });
 
-    document.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape' || !this._recruiterPanel) return;
+    this._listen(document, 'keydown', (event) => {
+      if ((event as KeyboardEvent).key !== 'Escape' || !this._recruiterPanel) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       this._closeRecruiterPanel();
     }, true);
 
     if (typeof this.controls.addEventListener === 'function') {
-      this.controls.addEventListener('unlock', () => {
+      const onUnlock = () => {
         const panelOpen = document.querySelectorAll('.info-panel.active').length > 0;
         if (!panelOpen) (document.getElementById('start-screen') as HTMLElement).style.display = 'flex';
-      });
-      this.controls.addEventListener('lock', () => {
+      };
+      const onLock = () => {
         (document.getElementById('start-screen') as HTMLElement).style.display = 'none';
+      };
+      this.controls.addEventListener('unlock', onUnlock);
+      this.controls.addEventListener('lock', onLock);
+      this._listeners.push(() => {
+        this.controls.removeEventListener?.('unlock', onUnlock);
+        this.controls.removeEventListener?.('lock', onLock);
       });
     }
   }
@@ -119,10 +158,6 @@ export class LoadingSystem {
     if (startScreen) startScreen.style.display = 'none';
     window.clearImmersiveFallback?.();
     if (typeof this.controls.lock !== 'function') return;
-    try {
-      this.controls.lock();
-    } catch (error) {
-      window.showImmersiveFallback?.(error, 'pointer-lock');
-    }
+    requestRoomPointerLock(this.controls);
   }
 }

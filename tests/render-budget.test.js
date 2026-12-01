@@ -10,7 +10,7 @@ describe('render budget', () => {
     expect(MAX_RENDER_INTERVAL_MS).toBe(1500);
   });
 
-  it('always renders when the panel is closed', () => {
+  it('always renders when the lifecycle is ineligible', () => {
     expect(shouldRender(100, 100, 500, false)).toBe(true);
     expect(shouldRender(101, 100, 2000, false)).toBe(true);
   });
@@ -38,12 +38,10 @@ describe('render budget', () => {
     expect(shouldRender(2501, 1000, 2000, true)).toBe(true);
   });
 
-  it('refreshes the estimate only on the tick immediately after a rendered tick', () => {
-    expect(estimateFrameMs(500, 0, 16.7, true)).toBe(500);
-    expect(estimateFrameMs(508.3, 0, 500, false)).toBe(500);
-    expect(estimateFrameMs(516.6, 0, 500, false)).toBe(500);
-    expect(estimateFrameMs(1516.7, 1500, 500, true)).toBeCloseTo(16.7);
-    expect(estimateFrameMs(0, null, 0, false)).toBe(0);
-    expect(estimateFrameMs(0, null, 0, true)).toBe(0);
+  it('samples every tick interval in a render cycle, including delayed commit waits', () => {
+    expect(estimateFrameMs(16, 0, 0)).toBe(16);
+    expect(estimateFrameMs(516, 16, 16)).toBe(500);
+    expect(estimateFrameMs(532, 516, 500)).toBe(500);
+    expect(estimateFrameMs(0, null, 0)).toBe(0);
   });
 });

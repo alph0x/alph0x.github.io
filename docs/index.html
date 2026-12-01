@@ -690,6 +690,10 @@
       }
 
       function showFallback(error, source) {
+        const recoverable = source === 'pointer-lock' && error &&
+          error.name === 'PointerLockRequestError' && error.recoverable === true;
+        if (recoverable) console.warn('Room controls diagnostic:', error.message);
+        else console.error('Immersive fallback diagnostic:', error);
         if (!errDiv || errDiv.dataset.fallbackActive === 'true') return;
         const kind = classify(error, source);
         errDiv.dataset.fallbackActive = 'true';
@@ -700,7 +704,9 @@
         if (loading) loading.style.display = 'none';
         if (startScreen) startScreen.style.display = 'none';
         errDiv.style.display = 'block';
-        console.error('Immersive fallback diagnostic:', error);
+        const focusTarget = retry && !retry.hidden && !retry.disabled
+          ? retry : errDiv.querySelector('[data-fallback-panel]:not([hidden]):not([disabled])');
+        if (focusTarget) focusTarget.focus();
       }
 
       function clearFallback() {
@@ -721,15 +727,19 @@
         panel.setAttribute('aria-hidden', 'false');
         panel.classList.add('active');
         close.focus();
+        let closed = false;
         const closePanel = function(event) {
           if (event) event.preventDefault();
+          if (closed) return;
+          closed = true;
+          close.removeEventListener('click', closePanel);
+          document.removeEventListener('keydown', onEscape);
+          document.removeEventListener('keydown', onDialogKeydown);
           panel.hidden = true;
           panel.setAttribute('aria-hidden', 'true');
           panel.classList.remove('active');
           errDiv.style.display = 'block';
           trigger.focus();
-          document.removeEventListener('keydown', onEscape);
-          document.removeEventListener('keydown', onDialogKeydown);
         };
         const onEscape = function(event) {
           if (event.key === 'Escape') closePanel(event);
@@ -748,7 +758,7 @@
             first.focus();
           }
         };
-        close.addEventListener('click', closePanel, { once: true });
+        close.addEventListener('click', closePanel);
         document.addEventListener('keydown', onEscape);
         document.addEventListener('keydown', onDialogKeydown);
       }
@@ -778,112 +788,8 @@
     })();
   </script>
   <script type="module">
-    import { askAlphGPT, processTerminalCommand, isTerminalMode } from './js/systems/alphgpt.js';
-    import { getAlphGPTContext } from './js/systems/alphgpt-context.js';
-
-
-    const messagesEl = document.getElementById('alphgpt-messages');
-    const inputEl = document.getElementById('alphgpt-input');
-    const sendBtn = document.getElementById('alphgpt-send');
-    const liveEl = document.getElementById('alphgpt-live');
-    let lastIntent = null;
-    let nextReplyAt = 0;
-
-    function announce(text) {
-      if (!liveEl) return;
-      liveEl.textContent = '';
-      requestAnimationFrame(() => { liveEl.textContent = text; });
-    }
-
-    function appendMsg(text, isUser, shouldAnnounce = !isUser) {
-      const div = document.createElement('div');
-      div.className = 'chat-msg ' + (isUser ? 'chat-msg-user' : 'chat-msg-bot');
-      const meta = document.createElement('div');
-      meta.className = 'chat-msg-meta';
-      meta.textContent = isUser ? 'You' : 'AlphGPT';
-      div.appendChild(meta);
-      const body = document.createElement('div');
-      body.textContent = text;
-      div.appendChild(body);
-      messagesEl.appendChild(div);
-      messagesEl.scrollTop = messagesEl.scrollHeight;
-      if (shouldAnnounce) announce('AlphGPT: ' + text);
-    }
-
-    function showTyping() {
-      const div = document.createElement('div');
-      div.className = 'chat-msg chat-msg-bot chat-typing';
-      div.id = 'alphgpt-typing';
-      div.setAttribute('aria-hidden', 'true');
-      div.innerHTML = '<div class="chat-typing-dot"></div><div class="chat-typing-dot"></div><div class="chat-typing-dot"></div>';
-      messagesEl.appendChild(div);
-      messagesEl.scrollTop = messagesEl.scrollHeight;
-      announce('AlphGPT is typing');
-    }
-
-    function removeTyping() {
-      const el = document.getElementById('alphgpt-typing');
-      if (el) el.remove();
-    }
-
-    function sendMessage(text) {
-      const context = getAlphGPTContext();
-
-      if (isTerminalMode()) {
-        const result = processTerminalCommand(text, lastIntent, context);
-        if (result.type === 'exit') {
-          window.closePanels();
-          return;
-        }
-        if (result.type === 'clear') {
-          messagesEl.innerHTML = '';
-          inputEl.value = '';
-          return;
-        }
-        appendMsg('> ' + text, true);
-        inputEl.value = '';
-        if (result.text) appendMsg(result.text, false);
-        lastIntent = result.intent;
-        return;
-      }
-
-      appendMsg(text, true);
-      inputEl.value = '';
-      showTyping();
-      const now = Date.now();
-      nextReplyAt = Math.max(now + 600 + Math.random() * 400, nextReplyAt + 1);
-      setTimeout(() => {
-        removeTyping();
-        const result = askAlphGPT(text, lastIntent, context);
-        appendMsg(result.text, false);
-        lastIntent = result.intent;
-      }, nextReplyAt - now);
-    }
-
-    function handleSend() {
-      const text = inputEl.value.trim();
-      if (!text) return;
-      sendMessage(text);
-    }
-
-    document.getElementById('alphgpt-chips').addEventListener('click', (e) => {
-      const chip = e.target.closest('.chat-chip');
-      if (!chip) return;
-      sendMessage(chip.dataset.prompt);
-    });
-
-
-    sendBtn.addEventListener('click', handleSend);
-    inputEl.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') handleSend();
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        inputEl.blur();
-        window.closePanels();
-      }
-    });
-
-    appendMsg("Hi, I'm AlphGPT — Alfredo's assistant. Ask me about his skills, experience, projects, or how to reach him. I also speak Spanish.", false, false);
+    import { mountAlphGPTChat } from './js/systems/alphgpt-chat-ui.js';
+    mountAlphGPTChat();
   </script>
 
   </main>
@@ -893,10 +799,10 @@
     import { initGame } from './js/app.js';
     initGame().catch((error) => window.showImmersiveFallback(error, 'boot'));
   </script>
-  <script>
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
-    }
+  <script type="module">
+    import { scheduleStartupCache } from './js/systems/startup-cache.js';
+    // Optional serviceWorker precaching begins after window load.
+    scheduleStartupCache();
   </script>
 </body>
 </html>
