@@ -4,6 +4,7 @@
  */
 
 import * as THREE from 'three';
+import { getPbrTextureState, type PbrTextureState } from '../assets/pbr.js';
 
 interface ReflectTarget {
   mesh: THREE.Mesh;
@@ -21,7 +22,9 @@ export class ScreenReflections {
   frameInterval = 6;
 
   private targets: ReflectTarget[] = [];
+  private pbrDependencies = new Set<PbrTextureState>();
   private frameCounter = 0;
+  private initialCapturePending = false;
   private reflectCam: THREE.PerspectiveCamera | null = null;
 
   constructor(
@@ -41,6 +44,14 @@ export class ScreenReflections {
     this.scene.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
       const mat = obj.material;
+      for (const material of Array.isArray(mat) ? mat : [mat]) {
+        if (!material) continue;
+        for (const value of Object.values(material)) {
+          if (!(value instanceof THREE.Texture)) continue;
+          const state = getPbrTextureState(value);
+          if (state) this.pbrDependencies.add(state);
+        }
+      }
       if (Array.isArray(mat) || !mat) return;
       if (!(mat instanceof THREE.MeshBasicMaterial)) return;
       if (!mat.map || !(mat.map instanceof THREE.CanvasTexture)) return;
@@ -57,25 +68,47 @@ export class ScreenReflections {
     this.reflectCam = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
   }
 
+  requestInitialCapture(): void {
+    this.initialCapturePending = true;
+  }
+
   update(): void {
     if (this.lowEnd || this.targets.length === 0 || !this.reflectCam) return;
     this.frameCounter++;
-    if (this.frameCounter % this.frameInterval !== 0) return;
+    // An explicit initial request stays due after its first cadence boundary.
+    // Direct consumers without that request keep the ordinary cadence.
+    if (this.frameCounter % this.frameInterval !== 0
+      && !(this.initialCapturePending && this.frameCounter >= this.frameInterval)) return;
     if (!this.renderer.setRenderTarget) return;
+
+    let pending = false;
+    for (const state of this.pbrDependencies) {
+      // Check every dependency: an earlier pending map must not hide a failure.
+      if (state.status === 'failed') throw state.error;
+      if (state.status === 'pending') pending = true;
+    }
+    if (pending) return;
 
     const oldTarget = this.renderer.getRenderTarget ? this.renderer.getRenderTarget() : null;
 
-    for (const target of this.targets) {
-      target.mesh.getWorldPosition(_pos);
-      target.mesh.getWorldQuaternion(_quat);
-      _normal.set(0, 0, 1).applyQuaternion(_quat);
-      this.reflectCam.position.copy(_pos).addScaledVector(_normal, 0.1);
-      _look.copy(_pos).addScaledVector(_normal, 2);
-      this.reflectCam.lookAt(_look);
-      this.renderer.setRenderTarget(target.rt);
-      this.renderer.render(this.scene, this.reflectCam);
+    try {
+      for (const target of this.targets) {
+        target.mesh.getWorldPosition(_pos);
+        target.mesh.getWorldQuaternion(_quat);
+        _normal.set(0, 0, 1).applyQuaternion(_quat);
+        this.reflectCam.position.copy(_pos).addScaledVector(_normal, 0.1);
+        _look.copy(_pos).addScaledVector(_normal, 2);
+        this.reflectCam.lookAt(_look);
+        this.renderer.setRenderTarget(target.rt);
+        this.renderer.render(this.scene, this.reflectCam);
+      }
+    } finally {
+      this.renderer.setRenderTarget(oldTarget);
     }
-
-    this.renderer.setRenderTarget(oldTarget);
+    if (this.initialCapturePending) {
+      // Complete the handoff only when both capture and restoration succeeded.
+      this.initialCapturePending = false;
+      this.frameCounter = 0;
+    }
   }
 }

@@ -1,71 +1,23 @@
-/**
- * @fileoverview E2E tests for the room layout editor.
- */
-
+/** Real editor mode switching on desktop and mobile. Wheel integration is covered by the camera DOM test. */
 const { test, expect } = require('@playwright/test');
+const { observeErrors } = require('./helpers/real-room.cjs');
 
-const BOOT_TIMEOUT = process.env.CI ? 60000 : 10000;
-
-require('@playwright/test').test.setTimeout(process.env.CI ? 180000 : 60000);
-
-function filterKnownErrors(errors) {
-  return errors.filter((e) => {
-    if (e.includes('Pointer Lock API')) return false;
-    if (e.includes('WrongDocumentError')) return false;
-    if (e.includes('pointer lock')) return false;
-    return true;
-  });
-}
-
-test.describe('Editor E2E', () => {
-  test.beforeEach(async ({ page }) => {
-    page.errors = [];
-    page.on('pageerror', (err) => page.errors.push(err.message));
-    page.on('console', (msg) => {
-      if (msg.type() === 'error') page.errors.push(msg.text());
-    });
-  });
-
-  test('loads, zooms, and toggles 3D/top view', async ({ page }) => {
-    // Wait for the next rendered frame (used instead of fixed sleeps)
-    const nextFrame = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-
-    await page.goto('/editor.html');
-
-    // Wait for main canvas to appear (direct child of canvas-wrap, not the preview)
-    await page.waitForSelector('#canvas-wrap > canvas', { state: 'visible', timeout: 8000 });
-
-    // Wait for view mode button
-    const viewBtn = page.locator('#btnViewMode');
-    await expect(viewBtn).toBeVisible();
-
-    // Screenshot 1: initial top view
-    await page.screenshot({ path: 'tests/e2e/screenshots/editor-01-top-view.png' });
-
-    // Zoom in (scroll wheel up on canvas)
-    await page.mouse.move(640, 360);
-    await page.mouse.wheel(0, -500);
-    await nextFrame();
-    await page.screenshot({ path: 'tests/e2e/screenshots/editor-02-zoom-in.png' });
-
-    // Zoom out (scroll wheel down on canvas)
-    await page.mouse.wheel(0, 500);
-    await nextFrame();
-    await page.screenshot({ path: 'tests/e2e/screenshots/editor-03-zoom-out.png' });
-
-    // Toggle to 3D view
-    await viewBtn.click({ force: true });
-    await page.waitForFunction(() => window.__editorState.viewMode === '3d');
-    await nextFrame();
-    await page.screenshot({ path: 'tests/e2e/screenshots/editor-04-3d-view.png' });
-
-    // Toggle back to top view
-    await viewBtn.click({ force: true });
-    await page.waitForFunction(() => window.__editorState.viewMode === 'top');
-    await nextFrame();
-    await page.screenshot({ path: 'tests/e2e/screenshots/editor-05-back-to-top.png' });
-
-    const realErrors = filterKnownErrors(page.errors);
-    expect(realErrors).toHaveLength(0);
-  });
+test.setTimeout(process.env.CI ? 180000 : 60000);
+test('loads and toggles 3D/top view', { tag: ['@desktop', '@mobile'] }, async ({ page }) => {
+  const errors = observeErrors(page);
+  await page.goto('/editor.html');
+  const canvas = page.locator('#canvas-wrap > canvas');
+  await canvas.waitFor({ state: 'visible', timeout: 8000 });
+  const viewButton = page.locator('#btnViewMode');
+  await expect(viewButton).toBeVisible();
+  await expect(viewButton).toContainText('3D View');
+  await viewButton.click();
+  await page.waitForFunction(() => window.__editorState.viewMode === '3d');
+  await expect(viewButton).toContainText('Top View');
+  await expect(canvas).toBeVisible();
+  await viewButton.click();
+  await page.waitForFunction(() => window.__editorState.viewMode === 'top');
+  await expect(viewButton).toContainText('3D View');
+  await expect(canvas).toBeVisible();
+  expect(errors).toEqual([]);
 });
