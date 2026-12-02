@@ -9,10 +9,10 @@ test('AlphGPT terminal answers a command', { tag: '@desktop' }, async ({ page },
   const errors = observeErrors(page);
   const observations = { reply: null, progress: null, responseBaseline: null };
   try {
-    await realRoom(page, 'domcontentloaded');
-    await useFunctionalMouseCapture(page);
     const input = page.locator('#alphgpt-input');
-    const before = await test.step('Open terminal through E and zoom', async () => {
+    await test.step('Prepare room and aim at terminal', async () => {
+      await realRoom(page, 'domcontentloaded');
+      await useFunctionalMouseCapture(page);
       // Click the real Start button. Mouse capture and camera pose are setup here.
       await page.locator('#start-btn').click();
       await expect(page.locator('#start-screen')).toBeHidden();
@@ -33,6 +33,9 @@ test('AlphGPT terminal answers a command', { tag: '@desktop' }, async ({ page },
       }, mac);
       expect(aimed.prompt).toBe('[E] MACBOOK');
       expect(aimed.canPressE).toBe(true);
+    }, { timeout: 60000 });
+
+    const before = await test.step('Open terminal through E and zoom', async () => {
       await page.keyboard.press('e');
       await page.waitForSelector('#panel-alphgpt.active.terminal-mode', { timeout: 30000 });
       await input.waitFor({ state: 'visible', timeout: 30000 });
