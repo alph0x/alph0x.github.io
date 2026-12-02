@@ -1,6 +1,6 @@
 /** Real portfolio startup and mobile controls. */
 const { test, expect } = require('@playwright/test');
-const { observeErrors, realRoom } = require('./helpers/real-room.cjs');
+const { observeErrors, realRoom, useFunctionalMouseCapture } = require('./helpers/real-room.cjs');
 
 test.setTimeout(180000);
 
@@ -8,6 +8,7 @@ test('start screen loads and portfolio renders', { tag: '@desktop' }, async ({ p
   const errors = observeErrors(page);
   // The full load event, real GLB and two natural frames share the original 60s gate.
   await realRoom(page, 'load');
+  await useFunctionalMouseCapture(page);
   const startScreen = page.locator('#start-screen');
   await expect(startScreen).toBeVisible();
   await page.locator('#start-btn').click();

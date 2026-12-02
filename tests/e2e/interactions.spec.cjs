@@ -1,6 +1,6 @@
 /** One real terminal journey; DOM registration negatives run in the fast suite. */
 const { test, expect } = require('@playwright/test');
-const { observeErrors, realRoom } = require('./helpers/real-room.cjs');
+const { observeErrors, realRoom, useFunctionalMouseCapture } = require('./helpers/real-room.cjs');
 const mac = { pos: [1.5, 1.5, -0.55], look: [0.773, 0.931, -1.387] };
 const botSelector = '#alphgpt-messages > .chat-msg-bot:not(.chat-typing)';
 
@@ -10,9 +10,10 @@ test('AlphGPT terminal answers a command', { tag: '@desktop' }, async ({ page },
   const observations = { reply: null, progress: null, responseBaseline: null };
   try {
     await realRoom(page, 'domcontentloaded');
+    await useFunctionalMouseCapture(page);
     const input = page.locator('#alphgpt-input');
     const before = await test.step('Open terminal through E and zoom', async () => {
-      // Enter through the native start button; camera pose is setup only.
+      // Click the real Start button. Mouse capture and camera pose are setup here.
       await page.locator('#start-btn').click();
       await expect(page.locator('#start-screen')).toBeHidden();
       const aimed = await page.evaluate(({ pos, look }) => {

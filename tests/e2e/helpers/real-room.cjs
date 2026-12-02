@@ -64,4 +64,14 @@ async function realRoom(page, waitUntil) {
     } finally { page.off('response', observeModel); }
   }, { timeout: 60000 });
 }
-module.exports = { observeErrors, realRoom };
+// Functional desktop tests use the real game after entry. Physical mouse capture
+// and camera movement are exercised separately in a graphical browser.
+async function useFunctionalMouseCapture(page) {
+  await page.evaluate(() => {
+    const controls = window.__game.controls;
+    controls.lock = () => { controls.isLocked = true; };
+    controls.unlock = () => { controls.isLocked = false; };
+  });
+}
+
+module.exports = { observeErrors, realRoom, useFunctionalMouseCapture };
